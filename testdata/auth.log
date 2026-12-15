@@ -1,0 +1,17 @@
+Jan  2 03:04:05 web01 sshd[1201]: Failed password for invalid user admin from 203.0.113.7 port 51422 ssh2
+Jan  2 03:04:06 web01 sshd[1201]: Invalid user admin from 203.0.113.7
+Jan  2 03:04:09 web01 sshd[1201]: Failed password for invalid user oracle from 203.0.113.7 port 51430 ssh2
+Jan  2 03:04:12 web01 sshd[1201]: Failed password for invalid user test from 203.0.113.7 port 51438 ssh2
+Jan  2 03:04:15 web01 sshd[1201]: Failed password for invalid user ubuntu from 203.0.113.7 port 51446 ssh2
+Jan  2 03:04:18 web01 sshd[1201]: Failed password for invalid user pi from 203.0.113.7 port 51454 ssh2
+Jan  2 03:04:21 web01 sshd[1201]: Failed password for root from 203.0.113.7 port 51462 ssh2
+Jan  2 03:04:24 web01 sshd[1201]: Failed password for root from 203.0.113.7 port 51470 ssh2
+Jan  2 03:04:27 web01 sshd[1201]: Failed password for root from 203.0.113.7 port 51478 ssh2
+Jan  2 03:04:30 web01 sshd[1201]: Failed password for root from 203.0.113.7 port 51486 ssh2
+Jan  2 03:04:33 web01 sshd[1201]: Failed password for root from 203.0.113.7 port 51494 ssh2
+Jan  2 03:05:02 web01 sshd[1201]: Accepted password for root from 203.0.113.7 port 51502 ssh2
+Jan  2 03:05:02 web01 sshd[1201]: pam_unix(sshd:session): session opened for user root by (uid=0)
+Jan  2 07:11:40 web01 sshd[2210]: Accepted publickey for deploy from 198.51.100.22 port 40122 ssh2
+Jan  2 07:12:01 web01 sshd[2211]: Failed password for deploy from 198.51.100.22 port 40130 ssh2
+Jan  2 09:30:00 web01 sshd[3311]: Connection closed by 192.0.2.55 port 22001 [preauth]
+Jan  2 10:00:00 web01 systemd[1]: Started Session 12 of user deploy.
