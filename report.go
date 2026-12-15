@@ -37,14 +37,24 @@ type HostReport struct {
 	Alerts    []string       `json:"alerts,omitempty"`
 }
 
+// PrivilegedUse is one account's sudo activity.
+type PrivilegedUse struct {
+	User     string   `json:"user"`
+	Targets  []string `json:"ran_as,omitempty"`
+	Commands []string `json:"commands,omitempty"`
+	Count    int      `json:"commands_run"`
+	Failures int      `json:"auth_failures"`
+}
+
 // Summary is the whole report.
 type Summary struct {
-	Lines      int          `json:"lines_read"`
-	Events     int          `json:"auth_events"`
-	FirstEvent time.Time    `json:"first_event"`
-	LastEvent  time.Time    `json:"last_event"`
-	Hosts      []HostReport `json:"hosts"`
-	Notes      []string     `json:"notes,omitempty"`
+	Lines      int             `json:"lines_read"`
+	Events     int             `json:"auth_events"`
+	FirstEvent time.Time       `json:"first_event"`
+	LastEvent  time.Time       `json:"last_event"`
+	Hosts      []HostReport    `json:"hosts"`
+	Privileged []PrivilegedUse `json:"sudo,omitempty"`
+	Notes      []string        `json:"notes,omitempty"`
 }
 
 // Analyse groups the events by source address and applies the rules.
@@ -55,12 +65,34 @@ func Analyse(events []Event, totalLines int, th Thresholds) Summary {
 	accounts := map[string]map[string]struct{}{}
 
 	s := Summary{Lines: totalLines, Events: len(events)}
+	sudo := map[string]*PrivilegedUse{}
 	for _, ev := range events {
 		if s.FirstEvent.IsZero() || ev.Time.Before(s.FirstEvent) {
 			s.FirstEvent = ev.Time
 		}
 		if ev.Time.After(s.LastEvent) {
 			s.LastEvent = ev.Time
+		}
+		if ev.Kind == "sudo" || ev.Kind == "sudo_failed" {
+			// sudo lines carry no address, so they are grouped by account
+			// instead of by source host.
+			u := sudo[ev.User]
+			if u == nil {
+				u = &PrivilegedUse{User: ev.User}
+				sudo[ev.User] = u
+			}
+			if ev.Kind == "sudo_failed" {
+				u.Failures++
+			} else {
+				u.Count++
+				if ev.Target != "" {
+					u.Targets = appendUnique(u.Targets, ev.Target)
+				}
+				if ev.Command != "" {
+					u.Commands = appendUnique(u.Commands, ev.Command)
+				}
+			}
+			continue
 		}
 		ip := canonicalIP(ev.IP)
 		if ip == "" {
@@ -128,6 +160,16 @@ func Analyse(events []Event, totalLines int, th Thresholds) Summary {
 		s.Hosts = append(s.Hosts, *h)
 	}
 
+	for _, u := range sudo {
+		s.Privileged = append(s.Privileged, *u)
+	}
+	sort.Slice(s.Privileged, func(i, j int) bool {
+		if s.Privileged[i].Count != s.Privileged[j].Count {
+			return s.Privileged[i].Count > s.Privileged[j].Count
+		}
+		return s.Privileged[i].User < s.Privileged[j].User
+	})
+
 	// An address that got in is the first thing a human should look at, then
 	// the ones with alerts, then the noisy rest by volume.
 	sort.Slice(s.Hosts, func(i, j int) bool {
@@ -159,13 +201,15 @@ func (s Summary) WriteText(w io.Writer) error {
 		return err
 	}
 
-	if len(s.Hosts) == 0 {
+	if len(s.Hosts) == 0 && len(s.Privileged) == 0 {
 		_, err := fmt.Fprintln(w, "No sshd authentication events found.")
 		return err
 	}
 
 	tw = tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(tw, "ADDRESS\tFAIL\tOK\tINVALID\tACCOUNTS\tUSERS\tLAST SEEN\tFLAGS")
+	if len(s.Hosts) > 0 {
+		fmt.Fprintln(tw, "ADDRESS\tFAIL\tOK\tINVALID\tACCOUNTS\tUSERS\tLAST SEEN\tFLAGS")
+	}
 	for _, h := range s.Hosts {
 		accounts := "-"
 		if len(h.Accounts) > 0 {
@@ -183,6 +227,23 @@ func (s Summary) WriteText(w io.Writer) error {
 		return err
 	}
 
+	if len(s.Privileged) > 0 {
+		fmt.Fprintf(w, "\nPRIVILEGED COMMANDS\n")
+		for _, u := range s.Privileged {
+			line := fmt.Sprintf("  %-20s %d commands", u.User, u.Count)
+			if len(u.Targets) > 0 {
+				line += " as " + strings.Join(u.Targets, ",")
+			}
+			if u.Failures > 0 {
+				line += fmt.Sprintf(", %d failed auth", u.Failures)
+			}
+			fmt.Fprintln(w, line)
+			for _, c := range u.Commands {
+				fmt.Fprintf(w, "  %-20s %s\n", "", c)
+			}
+		}
+	}
+
 	for _, n := range s.Notes {
 		fmt.Fprintf(w, "\nnote: %s\n", n)
 	}
@@ -194,4 +255,15 @@ func (s Summary) WriteJSON(w io.Writer) error {
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
 	return enc.Encode(s)
+}
+
+// appendUnique adds a value the first time it appears, keeping the report from
+// repeating the same command a hundred times.
+func appendUnique(list []string, value string) []string {
+	for _, existing := range list {
+		if existing == value {
+			return list
+		}
+	}
+	return append(list, value)
 }

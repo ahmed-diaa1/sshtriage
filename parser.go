@@ -13,11 +13,13 @@ import (
 // Event is one line of an sshd log that we understood.
 type Event struct {
 	Time    time.Time
-	Kind    string // failed, accepted, invalid, disconnect
+	Kind    string // failed, accepted, invalid, disconnect, sudo, sudo_failed
 	User    string
 	IP      string
 	Method  string // password, publickey, keyboard-interactive
 	Invalid bool   // the username does not exist on this host
+	Target  string // for sudo: the account the command ran as
+	Command string // for sudo: the command that was run
 	Raw     string
 }
 
@@ -35,6 +37,12 @@ var (
 	reAcceptedPass   = regexp.MustCompile(`^Accepted (password|publickey|keyboard-interactive/pam) for (\S+) from (\S+) port (\d+)`)
 	reInvalidUser    = regexp.MustCompile(`^Invalid user (\S+) from (\S+)`)
 	reDisconnect     = regexp.MustCompile(`^(Disconnected from|Connection closed by) (?:authenticating user |invalid user )?(\S+)? ?(?:(\S+) )?port`)
+	// The "sudo:" tag is consumed by the prefix pattern, so the message arrives
+	// either with it still attached or already stripped, depending on the log.
+	reSudo         = regexp.MustCompile(`^(?:sudo:\s+)?(\S+)\s+:\s+(.*)$`)
+	sudoPrefix3164 = regexp.MustCompile(`^([A-Z][a-z]{2} [ 0-9][0-9] [0-9]{2}:[0-9]{2}:[0-9]{2})\s+\S+\s+sudo(?:\[\d+\])?:\s+(.*)$`)
+	sudoPrefix3339 = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2}))\s+\S+\s+sudo(?:\[\d+\])?:\s+(.*)$`)
+	reSudoAuthFail = regexp.MustCompile(`^(?:sudo:\s+)?pam_unix\(sudo:auth\): authentication failure;.*?\buser=(\S+)`)
 )
 
 // ParseLine turns one log line into an Event. ok is false for lines that are
@@ -44,6 +52,29 @@ func ParseLine(line string, now time.Time) (Event, bool) {
 	if strings.TrimSpace(line) == "" {
 		return Event{}, false
 	}
+	// sudo writes its own program tag, so it needs its own prefix before the
+	// sshd patterns get a chance to reject the line.
+	if m := sudoPrefix3339.FindStringSubmatch(line); m != nil {
+		ts := now
+		if t, err := time.Parse(time.RFC3339Nano, m[1]); err == nil {
+			ts = t
+		}
+		if ev, ok := parseSudo(m[2], ts, line); ok {
+			return ev, true
+		}
+		return Event{}, false
+	}
+	if m := sudoPrefix3164.FindStringSubmatch(line); m != nil {
+		ts := now
+		if t, err := time.Parse("Jan _2 15:04:05 2006", m[1]+" "+fmt.Sprint(now.Year())); err == nil {
+			ts = t
+		}
+		if ev, ok := parseSudo(m[2], ts, line); ok {
+			return ev, true
+		}
+		return Event{}, false
+	}
+
 	ts := now
 	msg := line
 	if m := prefixRFC3339.FindStringSubmatch(line); m != nil {
@@ -71,6 +102,9 @@ func ParseLine(line string, now time.Time) (Event, bool) {
 	}
 	if m := reInvalidUser.FindStringSubmatch(msg); m != nil {
 		return Event{Time: ts, Kind: "invalid", Invalid: true, User: m[1], IP: m[2], Raw: line}, true
+	}
+	if ev, ok := parseSudo(msg, ts, line); ok {
+		return ev, true
 	}
 	if m := reDisconnect.FindStringSubmatch(msg); m != nil {
 		ip := m[3]
@@ -103,4 +137,25 @@ func canonicalIP(s string) string {
 		return ip.String()
 	}
 	return s
+}
+
+// parseSudo reads a sudo message once the syslog prefix has been removed.
+func parseSudo(msg string, ts time.Time, raw string) (Event, bool) {
+	if m := reSudo.FindStringSubmatch(msg); m != nil {
+		ev := Event{Time: ts, Kind: "sudo", User: m[1], Raw: raw}
+		for _, part := range strings.Split(m[2], ";") {
+			part = strings.TrimSpace(part)
+			if v, ok := strings.CutPrefix(part, "USER="); ok {
+				ev.Target = v
+			}
+			if v, ok := strings.CutPrefix(part, "COMMAND="); ok {
+				ev.Command = v
+			}
+		}
+		return ev, true
+	}
+	if m := reSudoAuthFail.FindStringSubmatch(msg); m != nil {
+		return Event{Time: ts, Kind: "sudo_failed", User: m[1], Raw: raw}, true
+	}
+	return Event{}, false
 }

@@ -109,3 +109,48 @@ func TestParseFileCountsEveryLine(t *testing.T) {
 		t.Errorf("recognised %d events, want 15", len(events))
 	}
 }
+
+func TestParseSudoCommand(t *testing.T) {
+	line := "Jan  2 10:00:01 web01 sudo:   deploy : TTY=pts/0 ; PWD=/home/deploy ; USER=root ; COMMAND=/bin/systemctl restart nginx"
+	ev, ok := ParseLine(line, testNow)
+	if !ok {
+		t.Fatal("sudo line not recognised")
+	}
+	if ev.Kind != "sudo" || ev.User != "deploy" || ev.Target != "root" {
+		t.Fatalf("got %+v", ev)
+	}
+	if ev.Command != "/bin/systemctl restart nginx" {
+		t.Errorf("command = %q", ev.Command)
+	}
+}
+
+func TestParseSudoAuthFailure(t *testing.T) {
+	line := "Jan  2 10:00:30 web01 sudo: pam_unix(sudo:auth): authentication failure; logname=deploy uid=1000 euid=0 tty=/dev/pts/0 ruser=deploy rhost= user=deploy"
+	ev, ok := ParseLine(line, testNow)
+	if !ok {
+		t.Fatal("sudo auth failure not recognised")
+	}
+	if ev.Kind != "sudo_failed" || ev.User != "deploy" {
+		t.Fatalf("got %+v", ev)
+	}
+}
+
+func TestParseSudoWithJournaldPrefix(t *testing.T) {
+	line := "2026-01-02T10:00:01.500000+00:00 web01 sudo[4123]:   deploy : TTY=pts/1 ; PWD=/ ; USER=root ; COMMAND=/usr/bin/id"
+	ev, ok := ParseLine(line, testNow)
+	if !ok || ev.Kind != "sudo" || ev.Command != "/usr/bin/id" {
+		t.Fatalf("got %+v ok=%v", ev, ok)
+	}
+}
+
+func TestOtherSyslogLinesAreIgnored(t *testing.T) {
+	lines := []string{
+		"Jan  2 10:00:00 web01 CRON[2210]: (root) CMD (/usr/bin/backup)",
+		"Jan  2 10:00:00 web01 systemd[1]: Started Session 4 of user deploy.",
+	}
+	for _, l := range lines {
+		if ev, ok := ParseLine(l, testNow); ok {
+			t.Errorf("line should not be an auth event: %q -> %+v", l, ev)
+		}
+	}
+}

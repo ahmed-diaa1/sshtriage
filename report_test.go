@@ -135,3 +135,44 @@ func TestEmptyLogIsNotAnError(t *testing.T) {
 		t.Errorf("empty report should say so:\n%s", text.String())
 	}
 }
+
+func TestAnalyseGroupsSudoByAccount(t *testing.T) {
+	events := []Event{
+		{Kind: "sudo", User: "deploy", Target: "root", Command: "/bin/systemctl restart nginx"},
+		{Kind: "sudo", User: "deploy", Target: "root", Command: "/usr/bin/apt update"},
+		{Kind: "sudo_failed", User: "deploy"},
+	}
+	s := Analyse(events, 3, DefaultThresholds())
+	if len(s.Privileged) != 1 {
+		t.Fatalf("privileged = %+v", s.Privileged)
+	}
+	u := s.Privileged[0]
+	if u.User != "deploy" || u.Count != 2 || u.Failures != 1 {
+		t.Errorf("got %+v", u)
+	}
+	if len(u.Commands) != 2 || len(u.Targets) != 1 {
+		t.Errorf("commands = %v targets = %v", u.Commands, u.Targets)
+	}
+
+	var text bytes.Buffer
+	if err := s.WriteText(&text); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "PRIVILEGED COMMANDS") {
+		t.Errorf("report does not mention sudo:\n%s", text.String())
+	}
+}
+
+func TestAnalyseRepeatsOfTheSameCommandAreCollapsed(t *testing.T) {
+	events := []Event{
+		{Kind: "sudo", User: "ops", Target: "root", Command: "/usr/bin/id"},
+		{Kind: "sudo", User: "ops", Target: "root", Command: "/usr/bin/id"},
+	}
+	s := Analyse(events, 2, DefaultThresholds())
+	if len(s.Privileged) != 1 || len(s.Privileged[0].Commands) != 1 {
+		t.Errorf("privileged = %+v", s.Privileged)
+	}
+	if s.Privileged[0].Count != 2 {
+		t.Errorf("count = %d", s.Privileged[0].Count)
+	}
+}

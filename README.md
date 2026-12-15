@@ -17,7 +17,14 @@ ADDRESS        FAIL  OK  INVALID  ACCOUNTS  USERS  LAST SEEN            FLAGS
 192.0.2.55     0     0   0        -         0      2026-01-02 09:30:00   -
 ```
 
-That first row is the whole point. Ten failures, six usernames, and then a successful root login from the same address: the spray worked, and everything after it in the log is the intruder's session.
+```
+PRIVILEGED COMMANDS
+  deploy               2 commands as root, 1 failed auth
+                       /bin/systemctl restart nginx
+                       /usr/bin/apt update
+```
+
+That first row of the table is the whole point. Ten failures, six usernames, and then a successful root login from the same address: the spray worked, and everything after it in the log is the intruder's session.
 
 ## Building it
 
@@ -65,6 +72,10 @@ and these messages within them:
 - `Invalid user <user> from <ip>`
 - `Connection closed by <ip>` and `Disconnected from <ip>`, counted so a noisy scanner with no login attempts still shows up
 
+and, from the same log file, sudo:
+
+- `sudo: user : TTY=... ; USER=root ; COMMAND=/bin/...`, grouped by the account that ran it, with the commands and any failed sudo authentication
+
 Addresses are normalised, so `2001:db8::1` and `2001:0db8:0:0:0:0:0:1` are one host and not two.
 
 ## The rules
@@ -81,7 +92,7 @@ Rows are ordered by what a human should read first: any address that logged in, 
 
 The year is missing from RFC 3164 timestamps, so lines in that format are dated with the current year unless `-now` says otherwise. A log that spans a new year boundary will therefore sort its January lines into the wrong year. The report prints a note when it has assumed a year.
 
-Only sshd is parsed. `sudo`, `pam_unix` session lines, and the output of `last` or `lastb` are not, and the tool does not read wtmp or journald's binary format. Export the log to a file first.
+sshd and sudo are parsed. `pam_unix` session lines, cron, and the output of `last` or `lastb` are not, and the tool does not read wtmp or journald's binary format. Export the log to a file first.
 
 Nothing here correlates across hosts, and nothing is looked up against threat intelligence. It is a triage aid for one host's log, meant to be read in the first five minutes, not a SIEM.
 
