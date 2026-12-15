@@ -44,6 +44,7 @@ Flags:
 | `-after` | 5 | failures before a successful login that make the success suspicious |
 | `-enum` | 5 | distinct usernames from one address before it is flagged |
 | `-now` | today | the date to assume for log lines that carry no year |
+| `-version` | off | print the version and exit |
 
 The thresholds are flags because the right number depends on the host. Ten failures is background noise on an internet-facing jump box and worth a call on an internal build server.
 

@@ -25,6 +25,11 @@ func main() {
 	}
 	flag.Parse()
 
+	if *showVersion {
+		fmt.Println(version)
+		return
+	}
+
 	th := DefaultThresholds()
 	if *brute > 0 {
 		th.BruteForce = *brute
